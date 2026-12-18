@@ -1,0 +1,79 @@
+# Python & R environments / caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+env/
+venv/
+ENV/
+.ipynb_checkpoints/
+*.ipynb
+.Rhistory
+.RDataTmp
+.RData
+*.rds
+
+# Editor & OS files
+.vscode/
+*.code-workspace
+.idea/
+.DS_Store
+Thumbs.db
+
+# External binaries & large data artifacts
+iqtree-3.1.4-Linux/
+Data/
+PHACE_Results/
+archives/
+audit/
+boring_runs/
+kaggle_batch/
+phylogeny
+AnalysisCodes/
+ExtraAnalyses/
+msaf150_supplementary_data/
+ML/
+
+# Visualizer generated caches & heavy standalone exports
+workbench/.cache/
+workbench/*_manifest.json
+workbench/phace_studio.html
+workbench/Outline.png
+workbench/Result.png
+
+# Metamorphic study raw per-protein data & GPU outputs (keep scripts & small summary CSVs)
+metamorphic_study/*/
+metamorphic_study/esm2_metamorphic_summary.csv
+
+# Personal reading notes, scratch files, cloned third-party repos
+EVcouplings/
+Evo_2.md
+Evo_2.pdf
+The Illustrated Evo 2.html
+The Illustrated Evo 2_files/
+evonotes.md
+notes.md
+PHACE-chat.md
+AGENTS.md
+boring_pipeline.py
+watch_and_poweroff.py
+image.png
+image-*.png
+
+# Raw bio/archive/log formats
+*.log
+*.pdb
+*.cif
+*.fasta
+*.fa
+*.a3m
+*.treefile
+*.state
+*.iqtree
+*.npz
+*.tar.gz
+*.gz
+*.zip
+*.pdf
+*.eps

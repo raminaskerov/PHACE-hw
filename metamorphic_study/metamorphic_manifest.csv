@@ -1,0 +1,7 @@
+name,accession,L,pdb_a,desc_a,ch_a,cov_a,id_a,cop_a,badnb_a,pdb_b,desc_b,ch_b,cov_b,id_b,cop_b,badnb_b,n_shared,n_a_only_intra,n_b_only_intra,n_a_only_any,n_b_only_any
+KaiB,Q79V61,108,2QKE,Ground-tetramer,B,1.0,1.0,4,0,5JYT,Fold-switched-Trx,A,0.917,0.949,1,0,52,78,67,132,63
+RfaH,P0AFW0,162,2OUG,Autoinhibited-alphaCTD,A,0.87,1.0,1,0,6C6S,Active-betaCTD,D,0.994,1.0,1,0,147,60,67,60,67
+XCL1,P47992,93,1J8I,Chemokine-monomer,A,1.0,1.0,1,0,2JP1,BetaSheet-dimer,A,0.645,1.0,2,0,35,32,41,24,77
+Mad2,Q13257,205,1DUJ,Open-Mad2,A,0.902,1.0,1,0,2V64,Closed-Mad2,A,0.99,1.0,2,0,137,152,121,152,160
+CLIC1,O00299,241,1K0M,Reduced-monomer,B,0.979,0.992,1,0,1RK4,Oxidized-dimer,A,0.884,1.0,2,0,214,54,63,54,90
+Selecase,Q58610,110,4QHF,Active-monomer,A,0.991,1.0,1,0,4QHH,Inhibited-tetramer,A,0.982,1.0,4,0,82,43,20,29,50
