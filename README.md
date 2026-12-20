@@ -1,29 +1,39 @@
 # Homework
-This little project evolved from an intro-to-ML class homework. Here I first tried to reproduce the PHACE (*Phylogenetic Analysis of Co-Evolution*, Kuru et al.) results shown in the paper.
+This little project evolved from intro to ML class homework. Here I tried to reproduce PHACE results shown in paper first.
 
-After making sure that the alignment and tree-building pipeline was clean, I planned to use deep learning models (transformers on PHACE-derived features or GNNs on the trees themselves) to improve those results.
+After being sure that alignment and tree building pipeline is clean, I wanted to use different deep learning algorithms to improve those results.
 
-# Post-AlphaFold
-I realized that contact prediction is just a proxy for coevolution, and after AlphaFold largely solved static structure prediction, it makes little sense to benchmax on static PDB structures.
+# Post-Alphafold
+I realized that contact prediction is just a proxy for coevolution and after Alphafold memorized all PDB, it's nonsense to benchmax on static structures. So I changed my mind about training some transformer on PHACE derived features or GNN on tree themselves.
 
-If tree-based coevolution is still useful, that utility should show up in non-static biology: fold-switchers, cryptic pockets, IDRs, and functional conformational changes (especially in GPCRs).
+I thought if coevolution is still useful, this utility must show up in non static structures like fold switchers, cryptic pockets, IDRs and functional conformational changes especially in GPCRs
 
-I looked at true positive rates on both PDB conformations of fold-switchers like KaiB, and checked whether monomer false positives correspond to real inter-chain contacts in biological homomers. There was real signal in both, though GaussDCA and the Categorical Jacobian of ESM-2 650M consistently beat PHACE.
+I looked at true positive rates on both PDB conformations of fold switchers like KaiB. Also looking at if some false positives are corresponding to some interchain contacts in homomers. There were true positives indicating some signal. Also I looked at categorical jacobian of ESM-2 650M.
 
-From the visualizer, I constantly saw that top-scoring PHACE pairs were conserved columns sharing just 4–5 small gaps across the MSA (`X-` transitions on the tree), showing gaps dominating over regular amino acid substitutions. In principle that doesn't have to be wrong, but textbook coevolution examples are about substitutions — so I tested capping/downweighting gap transitions in PHACE's scoring to see what happens.
+From the visualizer, I constantly saw that high scoring pairs of PHACE are conserved residues which have 4-5 common little gaps across all MSA. Showing gaps' domination over normal substitutions. In principle, this shouldn't be a problem but all textbook examples of coevolution were about substitutions - this showed interesting to me.
+
+So I decided to downweight gaps in PHACE's scoring algorithm to see what happens. Performance improved slightly. 
 
 # Thoughts for future
-I think phylogenetic trees may still carry signal beyond flat MSAs, but residue-pair scoring alone misses what sequences tell us — especially for IDRs, cryptic pockets, and functional conformational changes where exact amino acid conservation is blurred while higher-level functional or structural constraints remain. Deep learning approaches may help there.
+I think trees may still give better signal than MSA but residue based approaches will miss what those sequences tell us. Deep learning based approaches may help where evolution still preserve structural and perhaps functional conservation.
 
 # Repo contents
-- **`workbench/`** — Local web visualizer (`python3 workbench/app.py 8080`) for inspecting MSAs, trees, WCCC pair breakdowns, and monomer/multimer 3D structures.
-- **`run_pipeline.py`**, **`ID_to_MSA/`**, **`PHACE_Codes/`**, **`distances/`** — End-to-end pipeline: UniProt ID → homolog search/alignment/masking → IQ-TREE + PHACE → SIFTS/PDB $C_\beta$ distance mapping & GaussDCA.
-- **`analysis/`** — Evaluation scripts (see `analysis/README.md` for notes):
-  - `eval_benchmark.py` — Monomer benchmark comparing PHACE, GaussDCA, published PHACE/DCA results, and ESM-2 650M Categorical Jacobian.
-  - `eval_multimer_interchain.py` — Biological homomer vs. monomeric crystal-control inter-chain contact evaluation.
-  - `eval_gap_downweighting.R` — Original vs. gap-capped/AA-gated PHACE evaluation.
-- **`results/`** — Per-protein summary CSVs from the scripts above (`cohort_benchmark_metrics.csv`, `multimer_interchain_proteins.csv`, `multimer_interchain_rescued_pairs.csv`).
-- **`metamorphic_eval/`** — Fold-switcher evaluation scripts and summary CSVs (KaiB, RfaH, XCL1, Mad2, CLIC1, Selecase).
+- **`workbench/`** — Local web server for visualization of pipeline
+(`python3 workbench/app.py 8080`)
+
+- **`run_pipeline.py`**, **`ID_to_MSA/`**, **`PHACE_Codes/`**, **`distances/`** — All pipeline: UniProt ID → homolog search/alignment/masking → IQ-TREE + PHACE → SIFTS/PDB $C_\beta$ distance mapping & GaussDCA.
+
+- **`analysis/`** — Evaluation scripts:
+  - `eval_gap_downweighting.R` — Original vs. gap-downweighted PHACE.
+  - `eval_benchmark.py` — Comparison of PHACE, GaussDCA, published PHACE/DCA results, and ESM-2 650M Categorical Jacobian.
+  - `eval_multimer_interchain.py` — Homomer vs. monomeric inter-chain contact evaluation.
+
+- **`results/`** — Per-protein summary CSVs generated by the scripts above (`cohort_benchmark_metrics.csv`, `multimer_interchain_proteins.csv`, `multimer_interchain_rescued_pairs.csv`).
+
+- **`metamorphic_eval/`** — Evaluation on fold-switchers.
+
+Additional details are in `results/README.md` and `analysis/README.md`
+
 
 # Attribution
-Core PHACE R scripts in `PHACE_Codes/` are adapted from [CompGenomeLab/PHACE](https://github.com/CompGenomeLab/PHACE) under the MIT License (`LICENSE`).
+PHACE R scripts in `PHACE_Codes/` are adapted from [CompGenomeLab/PHACE](https://github.com/CompGenomeLab/PHACE)
