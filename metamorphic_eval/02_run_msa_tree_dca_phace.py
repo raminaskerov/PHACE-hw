@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 REPO = Path("/home/ramin/PHACE")
-STUDY_DIR = REPO / "metamorphic_study"
+STUDY_DIR = REPO / "metamorphic_eval"
 
 # Ensure phace-pipeline conda bin (mafft, Rscript with bio3d/tidytree/Peptides) is first on PATH
 CONDA_BIN = Path.home() / "miniforge3" / "envs" / "phace-pipeline" / "bin"

@@ -151,7 +151,8 @@ if (nchar(pdb_code) == 4) {
       }
     }
   }, error = function(e) {
-    # Network issue or uncatalogued entry; proceed to fallback
+    # Network issue or uncatalogued entry; log and proceed to fallback
+    warning(sprintf("SIFTS lookup failed (%s); falling back to Smith-Waterman local alignment.", conditionMessage(e)))
     use_sifts <<- FALSE
   })
 }
@@ -241,12 +242,18 @@ if (use_sifts) {
   
   match_pos <- regexpr(query_sequence, unp_seq, fixed = TRUE)[1]
   if (match_pos < 1) {
-    score_vec <- sapply(1:(nchar(unp_seq) - nchar(query_sequence) + 1), function(st) {
-      sum(strsplit(substr(unp_seq, st, st + nchar(query_sequence) - 1), "")[[1]] == strsplit(query_sequence, "")[[1]])
-    })
-    match_pos <- which.max(score_vec)
+    if (nchar(unp_seq) >= nchar(query_sequence)) {
+      score_vec <- sapply(1:(nchar(unp_seq) - nchar(query_sequence) + 1), function(st) {
+        sum(strsplit(substr(unp_seq, st, st + nchar(query_sequence) - 1), "")[[1]] == strsplit(query_sequence, "")[[1]])
+      })
+      match_pos <- which.max(score_vec)
+    } else {
+      warning(sprintf("Query sequence (%d aa) is longer than UniProt sequence (%d aa); falling back to Smith-Waterman.", nchar(query_sequence), nchar(unp_seq)))
+      use_sifts <- FALSE
+    }
   }
   
+  if (use_sifts) {
   res_table <- sifts_info$residues
   if ("author_insertion_code" %in% colnames(res_table)) {
     res_table$author_insertion_code[is.na(res_table$author_insertion_code)] <- ""
@@ -319,11 +326,13 @@ if (use_sifts) {
     aln_ident <- round(actual_ident, 3)
     aln_cov <- round(n_mapped / length(query_alignment_positions), 3)
   }
+  }
 }
 
 if (!use_sifts) {
   # Fallback to local sequence alignment
   mapping_source <- "Smith-Waterman fallback"
+  message(sprintf("Using %s for %s (%s).", mapping_source, protein_id, basename(pdb_file)))
   candidate_chains <- if (!is.null(requested_chain)) requested_chain else chains
   candidate_alignments <- lapply(candidate_chains, function(chain_id) {
     chain_residues <- residues[residues$chain == chain_id, , drop = FALSE]
@@ -348,7 +357,7 @@ if (!use_sifts) {
     )
   }
   
-  query_to_structure <- rep(NA_integer_, length(query_sequence))
+  query_to_structure <- rep(NA_integer_, nchar(query_sequence))
   query_to_structure[chosen$alignment$query_positions] <- chosen$alignment$subject_positions
   alignment_to_query <- rep(NA_integer_, ncol(msa))
   alignment_to_query[query_alignment_positions] <- seq_along(query_alignment_positions)
@@ -440,12 +449,13 @@ if (!dir.exists(output_parent)) {
 }
 save(dist, mapping, metadata, file = output_file)
 message(sprintf(
-  "Mapped %d/%d MSA positions (identity %.3f, coverage %.3f) to chain '%s'; saved %d continuous pair distances to %s.",
+  "Mapped %d/%d MSA positions (identity %.3f, coverage %.3f) to chain '%s' via %s; saved %d continuous pair distances to %s.",
   sum(mapping$mapped),
   ncol(msa),
   aln_ident,
   aln_cov,
   if (chosen_chain == "") "<blank>" else chosen_chain,
+  mapping_source,
   nrow(dist),
   output_file
 ))

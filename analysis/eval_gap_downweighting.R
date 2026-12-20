@@ -40,6 +40,7 @@ calc_aupr <- function(y, s) {
 args <- commandArgs(trailingOnly = TRUE)
 ckpt_root <- if (length(args) >= 1) args[1] else "Data/checkpoints"
 pairs_root <- if (length(args) >= 2) args[2] else "Data/pairs"
+out_csv <- if (length(args) >= 3) args[3] else "results/gap_downweighting_metrics.csv"
 
 proteins <- sort(basename(dirname(dirname(dirname(dirname(
   Sys.glob(file.path(ckpt_root, "*", "sim_runs", "neff_cluster_cap", "phace", "sim_branch_cache.rds"))
@@ -125,6 +126,9 @@ for (prot in proteins) {
 }
 
 df_res <- do.call(rbind, res)
+dir.create(dirname(out_csv), recursive = TRUE, showWarnings = FALSE)
+write.csv(df_res, out_csv, row.names = FALSE)
+cat(sprintf("\nSaved per-protein metrics (%d proteins) -> %s\n", nrow(df_res), out_csv))
 cat(sprintf("\n=== Mean across %d proteins (paired Wilcoxon p-value) ===\n", nrow(df_res)))
 for (m in c("auroc", "aupr", "pcc", "spear", "topL5")) {
   a <- df_res[[paste0(m, "_full")]]

@@ -57,7 +57,7 @@ if CONDA_ENV_BIN.is_dir() and (not shutil.which("mafft")):
     os.environ["PATH"] = f"{CONDA_ENV_BIN}:{os.environ.get('PATH', '')}"
 
 SUMMARY_RE = re.compile(
-    r"Mapped (\d+)/(\d+) MSA positions \(identity ([\d.]+), coverage ([\d.]+)\) to chain '([^']+)'"
+    r"Mapped (\d+)/(\d+) MSA positions \(identity ([\d.]+), coverage ([\d.]+)\) to chain '([^']+)'(?: via ([^;]+))?"
 )
 
 
@@ -373,7 +373,8 @@ def run_structure_selection(acc: str, masked_msa: Path, struct_dir: Path, force:
             log.append(f"{pdb_id}: rejected (no alignment summary)")
             continue
 
-        mapped, total, identity, coverage, chain = match.groups()
+        mapped, total, identity, coverage, chain, mapping_source = match.groups()
+        mapping_source = (mapping_source or "unknown").strip()
         res = get_resolution(pdb_path)
         passed.append({
             "pdb": pdb_id,
@@ -384,9 +385,13 @@ def run_structure_selection(acc: str, masked_msa: Path, struct_dir: Path, force:
             "identity": float(identity),
             "coverage": float(coverage),
             "chain": chain,
+            "mapping_source": mapping_source,
             "resolution": res,
         })
-        log.append(f"{pdb_id}: chain {chain}, identity {float(identity):.3f}, coverage {float(coverage):.3f}, resolution {res} A")
+        log.append(
+            f"{pdb_id}: chain {chain}, source={mapping_source}, "
+            f"identity {float(identity):.3f}, coverage {float(coverage):.3f}, resolution {res} A"
+        )
 
     (struct_dir / "structure_choice.txt").write_text("\n".join(log) + "\n")
 
@@ -395,7 +400,10 @@ def run_structure_selection(acc: str, masked_msa: Path, struct_dir: Path, force:
 
     # Best structure sorted by: coverage (desc), identity (desc), resolution (asc)
     best = max(passed, key=lambda r: (r["coverage"], r["identity"], -r["resolution"]))
-    print(f"[{acc}] Best structure: {best['pdb']} (chain {best['chain']}, cov={best['coverage']:.2f}, res={best['resolution']} Å)")
+    print(
+        f"[{acc}] Best structure: {best['pdb']} (chain {best['chain']}, "
+        f"source={best['mapping_source']}, cov={best['coverage']:.2f}, res={best['resolution']} Å)"
+    )
 
     dest_pdb = struct_dir / f"{best['pdb']}.pdb"
     if best["path"].resolve() != dest_pdb.resolve():
@@ -458,6 +466,10 @@ def run_phace_evaluation(
     else:
         df = df[(df["pos2"] - df["pos1"]).abs() >= 6].copy()
 
+    n_excluded_sentinel = int((df["phace_score"] <= -0.999).sum())
+    if n_excluded_sentinel > 0:
+        df = df[df["phace_score"] > -0.999].copy()
+
     L = int(max(df["pos1"].max(), df["pos2"].max())) if len(df) > 0 else 0
     k_L10 = max(3, L // 10)
     k_L5 = max(5, L // 5)
@@ -507,7 +519,7 @@ def run_phace_evaluation(
         if len(sub) == 0:
             return 0.0, 0.0, 0.0
         p8 = float((sub["distance_angstrom"] <= 8.0).mean() * 100)
-        p12 = float((sub["distance_angstrom"] < 12.0).mean() * 100)
+        p12 = float((sub["distance_angstrom"] <= 12.0).mean() * 100)
         med = float(sub["distance_angstrom"].median())
         return round(p8, 1), round(p12, 1), round(med, 2)
 
@@ -529,12 +541,15 @@ def run_phace_evaluation(
     metrics = {
         "protein_id": acc,
         "evaluated_pairs": chosen_pairs,
+        "excluded_sentinel_neg1_pairs": n_excluded_sentinel,
         "ground_truth_contacts_8A": n_contacts,
         "contact_prevalence_pct": round(n_contacts / chosen_pairs * 100, 2) if chosen_pairs > 0 else 0.0,
         "phace_roc_auc": round(chosen_auc, 4),
         "phace_roc_auc_ambiguous_excluded": round(auc_excl, 4),
+        "phace_pr_auc_ambiguous_excluded": round(ap_excl, 4),
         "evaluated_pairs_ambiguous_excluded": len(df_excl),
         "phace_roc_auc_all_pairs": round(auc_all, 4),
+        "phace_pr_auc_all_pairs": round(ap_all, 4),
         "evaluated_pairs_all_pairs": n_pairs,
         "precision_Top_L10_8A": p8_L10,
         "precision_Top_L10_12A": p12_L10,
@@ -566,7 +581,9 @@ def run_phace_evaluation(
         writer = csv.writer(f)
         writer.writerow(["task", "model", "metric", "value"])
         writer.writerow(["contact", "PHACE Raw Score", "roc_auc_ambiguous_excluded", f"{auc_excl:.4f}"])
+        writer.writerow(["contact", "PHACE Raw Score", "pr_auc_ambiguous_excluded", f"{ap_excl:.4f}"])
         writer.writerow(["contact", "PHACE Raw Score", "roc_auc_all_pairs", f"{auc_all:.4f}"])
+        writer.writerow(["contact", "PHACE Raw Score", "pr_auc_all_pairs", f"{ap_all:.4f}"])
         writer.writerow(["contact", "PHACE Raw Score", "precision_top_L5_8A", f"{p8_L5}"])
         writer.writerow(["contact", "PHACE Raw Score", "precision_top_L5_12A", f"{p12_L5}"])
         writer.writerow(["contact", "Sequence Separation Baseline", "roc_auc_ambiguous_excluded", f"{seq_auc_excl:.4f}"])
@@ -598,7 +615,6 @@ def process_protein(
     force_search: bool = False,
     force_phace: bool = False,
     force_structure: bool = False,
-    skip_visualizer: bool = False,
 ) -> bool:
     print("\n" + "=" * 70)
     print(f"PROCESSING PROTEIN: {acc}")
@@ -630,13 +646,9 @@ def process_protein(
         eval_dir = protein_ckpt_dir / "eval"
         run_phace_evaluation(acc, pair_csv, eval_dir)
 
-        # Step 6: Update Pipeline Visualizer Studio
-        run_workbench_update(acc, skip=skip_visualizer)
-
         print(f"\n>>> [SUCCESS] {acc} completed end-to-end!")
         print(f"    Checkpoints stored in: {protein_ckpt_dir}")
-        print(f"    Train ML: python3 ML/ml.py --data {ML_DATA_DIR / f'{acc}_pairs.csv'}")
-        print(f"    Visualizer: file://{(REPO / 'workbench' / 'phace_studio.html').resolve()}")
+        print("    Visualizer: python3 workbench/app.py 8080")
         return True
 
     except Exception as e:
@@ -644,78 +656,20 @@ def process_protein(
         return False
 
 
-# ==============================================================================
-# STAGE 6: WORKBENCH PIPELINE VISUALIZER UPDATE
-# ==============================================================================
-def run_workbench_update(acc: str, skip: bool = False) -> None:
-    """Compile manifest for protein and export updated standalone phace_studio.html.
-
-    Ensures that every completed pipeline run automatically appears in the visualizer.
-    """
-    if skip:
-        return
-    print(f"\n[{acc}] Step 6: Updating Pipeline Visualizer Studio...")
-    try:
-        from workbench.adapters.phace_adapter import get_or_build_manifest_dict
-        from workbench.app import build_index_html, WORKBENCH_DIR
-
-        # 1. Compile/refresh manifest for this protein
-        manifest_dict = get_or_build_manifest_dict(acc, force=True)
-        n_steps = len(manifest_dict.get("steps", []))
-        print(f"[{acc}] Manifest compiled: workbench/{acc}_manifest.json ({n_steps} steps)")
-
-        # 2. Export updated standalone self-contained dashboard
-        studio_path = WORKBENCH_DIR / "phace_studio.html"
-        html = build_index_html(inline_standalone=True)
-        studio_path.write_text(html, encoding="utf-8")
-        print(f"[{acc}] Standalone visualizer updated: {studio_path}")
-    except Exception as e:
-        print(f"[{acc}] [WARNING] Visualizer update failed: {e}", file=sys.stderr)
-
-
 def main():
     parser = argparse.ArgumentParser(
         description="Run PHACE pipeline end-to-end for one or more UniProt accessions.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("accessions", nargs="*", help="UniProt accession(s), e.g. P06681 Q16663")
+    parser.add_argument("accessions", nargs="+", help="UniProt accession(s), e.g. P06681 Q16663")
     parser.add_argument("--checkpoints-dir", type=Path, default=DATA_CHECKPOINTS, help="Directory for checkpointed intermediate outputs")
     parser.add_argument("--threads", type=int, default=os.cpu_count() or 4, help="CPU threads for IQ-TREE, MAFFT, and PHACE")
     parser.add_argument("--iqtree-bin", type=str, default=None, help="Path to IQ-TREE executable")
     parser.add_argument("--force-search", action="store_true", help="Rerun homolog search even if MSA exists")
     parser.add_argument("--force-phace", action="store_true", help="Rerun PHACE even if result exists")
     parser.add_argument("--force-structure", action="store_true", help="Redo PDB selection and distance mapping")
-    parser.add_argument("--skip-visualizer", action="store_true", help="Skip updating workbench visualizer")
-    parser.add_argument(
-        "--update-visualizer",
-        action="store_true",
-        help="Compile visualizer manifests and export phace_studio.html for completed runs and exit",
-    )
 
     args = parser.parse_args()
-
-    # Handle update-visualizer standalone mode
-    if args.update_visualizer:
-        from workbench.adapters.phace_adapter import get_or_build_manifest_dict, list_available_proteins
-        from workbench.app import build_index_html, WORKBENCH_DIR
-
-        avail = [p["id"] for p in list_available_proteins()]
-        targets = args.accessions if args.accessions else avail
-        print(f"Updating visualizer for {len(targets)} protein(s): {', '.join(targets)}")
-        for pid in targets:
-            try:
-                manifest_dict = get_or_build_manifest_dict(pid, force=True)
-                print(f"  [OK] workbench/{pid}_manifest.json ({len(manifest_dict.get('steps', []))} steps)")
-            except Exception as e:
-                print(f"  [ERROR] {pid}: {e}", file=sys.stderr)
-        studio_path = WORKBENCH_DIR / "phace_studio.html"
-        html = build_index_html(inline_standalone=True)
-        studio_path.write_text(html, encoding="utf-8")
-        print(f"✅ Standalone studio exported to: {studio_path}")
-        return
-
-    if not args.accessions:
-        parser.error("UniProt accession(s) required (or pass --update-visualizer)")
 
     iqtree_bin = find_iqtree_bin(args.iqtree_bin)
     print(f"Using IQ-TREE binary: {iqtree_bin}")
@@ -731,7 +685,6 @@ def main():
             force_search=args.force_search,
             force_phace=args.force_phace,
             force_structure=args.force_structure,
-            skip_visualizer=args.skip_visualizer,
         )
         if ok:
             successes.append(acc)
@@ -743,9 +696,8 @@ def main():
     print("=" * 70)
     print(f"Total processed: {len(args.accessions)}")
     print(f"Successful:      {len(successes)} ({', '.join(successes) or 'none'})")
-    if successes and not args.skip_visualizer:
-        print(f"Visualizer:      file://{(REPO / 'workbench' / 'phace_studio.html').resolve()}")
-        print("Serve live:      python3 workbench/app.py 8080")
+    if successes:
+        print("Visualizer:      python3 workbench/app.py 8080")
     if failures:
         print(f"Failed:          {len(failures)} ({', '.join(failures)})")
         sys.exit(1)

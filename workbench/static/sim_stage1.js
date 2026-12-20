@@ -58,15 +58,16 @@ const state = {
   selectedTreeBranch: null,    // { run: "b"|"a", id: "Node68" | "expanded0001" }
   // 3D Structure Viewer state
   struct3dColorMode: "branch_change", // "branch_change" | "delta_change" | "spectrum" | "tolerance" | "depth"
-  struct3dContactsMode: "top_b",      // "top_b" | "top_a" | "diff_ab" | "pair_only"
-  struct3dPredGradient: "green_red",  // "green_red" | "spectrum" | "thermal" | "distance"
+  struct3dContactsMode: "top_b",      // primary method track or "pair_only"
+  struct3dCompareMode: "none",        // optional second method track for side-by-side comparison, or "none"
+  struct3dPredGradient: "distance",   // physical distance coloring (≤8Å Green, 8–16Å Yellow, ≥16Å Red)
   struct3dTopK: "L5",                 // "L10" | "L5" | "L2" | "L" | "2L" | "all" | "none" | "custom"
   struct3dCustomK: 28,                // custom count
   struct3dFilterTP: true,             // show <= 8.0 A true contacts
   struct3dFilterNear: true,           // show 8.0 - 16.0 A near contacts
   struct3dFilterFP: true,             // show >= 16.0 A non-contacts / FP
-  struct3dAgreementsOnly: false,      // show only pairs where both compared methods agree (in Top K)
-  struct3dDisagreementsOnly: false,   // show only pairs where methods disagree (hide shared)
+  struct3dAgreementsOnly: false,
+  struct3dDisagreementsOnly: false,
   cam3d: { rotX: -0.35, rotY: 0.55, zoom: 1.0, panX: 0, panY: 0, dragging: false, dragMoved: false, lastX: 0, lastY: 0 },
   // AlphaFold Multimer Second 3D Viewer state
   multimerList: [],
@@ -80,7 +81,6 @@ const state = {
   treeColorSplit: true,
   branchScatterMode: "terminal",
   tolViewMode: "diff",       // "diff" | "delta" | "run_a"
-  wcccMatrixMode: "split",   // "split" | "delta"
   evalCurveMode: "prec",     // "prec" | "roc_excl" | "roc_all"
   contactMapMode: "run_ab",  // "run_ab" | "our_paper" | "agree_our_paper" | "agree_ab"
   evalScatterMode: "score_vs_dist", // "score_vs_dist" | "score_b_vs_paper" | "score_b_vs_paper_noncontact" | "score_a_vs_b" | "score_a_vs_b_noncontact"
@@ -156,7 +156,6 @@ async function selectResiduePair(pos1, pos2) {
   drawMsaMinimap();
   drawMsaVirtualCanvas();
   drawBranchChangeTrack();
-  drawWcccMatrix();
   drawStructure3D();
   drawMultimer3D();
   drawGeometryTrack();
@@ -2376,10 +2375,35 @@ function focusTreeOnBranch(runKey, branchId) {
       if (n.children) for (const ch of n.children) walk(ch);
     }
     walk(root);
-    if (found && typeof found._normY === "number" && !Number.isNaN(found._normY)) {
-      state.treeZoom = Math.max(6, state.treeZoom || 1);
-      state.treePanX = clampTreePan(0.5 - (typeof found._normX === "number" ? found._normX : 0.5), state.treeZoom);
-      state.treePanY = clampTreePan(0.5 - found._normY, state.treeZoom);
+    if (found) {
+      state.selectedTreeBranch.node = found;
+      if (typeof found._normY === "number" && !Number.isNaN(found._normY)) {
+        state.treeZoom = Math.max(6, state.treeZoom || 1);
+        state.treePanX = clampTreePan(0.5 - (typeof found._normX === "number" ? found._normX : 0.5), state.treeZoom);
+        state.treePanY = clampTreePan(0.5 - found._normY, state.treeZoom);
+      }
+      // Link clicked branch/homolog directly to the MSA viewer & hit scatter
+      let targetSha = found.sha || null;
+      if (!targetSha && found.children) {
+        const stack = [...found.children];
+        while (stack.length && !targetSha) {
+          const cur = stack.shift();
+          if (cur.sha) targetSha = cur.sha;
+          else if (cur.children) stack.push(...cur.children);
+        }
+      }
+      if (targetSha) {
+        state.selectedSha = targetSha;
+        const rows = state.msaFilteredRows || [];
+        const rIdx = rows.findIndex((r) => r.sha === targetSha);
+        if (rIdx >= 0) {
+          state.msaScrollRow = Math.max(0, rIdx - 5);
+        }
+        renderSelectedBanner();
+        drawHitScatter();
+        drawMsaMinimap();
+        drawMsaVirtualCanvas();
+      }
     }
   }
   renderTreeActiveCladesBar();
@@ -2815,6 +2839,9 @@ function drawSinglePhylogram(canvasId, rootNode, stats, label, resMap, runKey, c
 
     if (mode === "pair_wccc" && br) {
       if (br.z_flag > 0) return { stroke: "#f97316", width: 2.2, dash: [3, 2], glow: true };
+      if (br.aa1 === "X-" && br.aa2 === "X-" && br.c1_eff >= 0.2 && br.c2_eff >= 0.2) {
+        return { stroke: "#ef4444", width: 2.4 + Math.max(br.c1_eff, br.c2_eff) * 2.0, dash: [], glow: true };
+      }
       if (br.c1_eff >= 0.2 && br.c2_eff >= 0.2) return { stroke: "#22c55e", width: 1.8 + Math.max(br.c1_eff, br.c2_eff) * 2.0, dash: [], glow: true };
       if (br.c1_eff >= 0.2) return { stroke: "#38bdf8", width: 1.4 + br.c1_eff * 1.4, dash: [], glow: false };
       if (br.c2_eff >= 0.2) return { stroke: "#a855f7", width: 1.4 + br.c2_eff * 1.4, dash: [], glow: false };
@@ -3993,11 +4020,8 @@ function drawMsa1Track() {
 // ============================================================================
 // SECTION 2.2: PER-BRANCH CHANGE & PAIRWISE WCCC COEVOLUTION MATRIX
 // ============================================================================
-function setWcccMatrixMode(mode) {
-  state.wcccMatrixMode = mode;
-  drawWcccMatrix();
-}
-
+// SECTION 2.2: BRANCH CHANGE & PAIRWISE WCCC INSPECTOR
+// ============================================================================
 function renderStage2_2() {
   const s22 = state.stages25Data?.stage2_2_wccc;
   const kpiEl = document.getElementById("sec2_2Kpis");
@@ -4048,7 +4072,6 @@ function renderStage2_2() {
   `;
 
   drawBranchChangeTrack();
-  drawWcccMatrix();
 }
 
 function drawBranchChangeTrack() {
@@ -4126,6 +4149,7 @@ function drawBranchChangeTrack() {
 }
 
 function drawWcccMatrix() {
+  if (!state.showWcccMatrix) return;
   const s22 = state.stages25Data?.stage2_2_wccc;
   const canvas = document.getElementById("wcccMatrixCanvas");
   if (!s22 || (!s22.available_a && !s22.available_b) || !canvas) return;
@@ -4348,7 +4372,7 @@ function drawPairBranchScatter(da, db) {
   const halfW = (W - 24) / 2;
   const hitDots = [];
   const drawHalf = (det, x0, title, color, runKey) => {
-    const pad = { l: 28, r: 10, t: 22, b: 24 };
+    const pad = { l: 36, r: 10, t: 22, b: 24 };
     const pw = halfW - pad.l - pad.r;
     const ph = H - pad.t - pad.b;
 
@@ -4358,19 +4382,39 @@ function drawPairBranchScatter(da, db) {
     ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText(title, x0 + pad.l, 14);
     ctx.fillStyle = "#64748b";
-    ctx.fillText(`C_{b,${det.pos1}} → (click dot to inspect in Tree)`, x0 + pad.l + 4, H - 6);
+    ctx.fillText(`C_{b,${det.pos1}} → (click dot to inspect in Tree + MSA)`, x0 + pad.l + 4, H - 6);
 
-    for (const br of det.active_branches || []) {
+    // Y-axis label
+    ctx.save();
+    ctx.translate(x0 + 12, pad.t + ph / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#64748b";
+    ctx.fillText(`C_{b,${det.pos2}}`, 0, 0);
+    ctx.restore();
+
+    const branches = [...(det.active_branches || [])].sort((a, b) => {
+      const rank = (br) => {
+        if (state.selectedTreeBranch?.id === br.branch_id) return 3;
+        if (br.aa1 === "X-" && br.aa2 === "X-") return 2;
+        if (br.c1_eff >= 0.2 && br.c2_eff >= 0.2) return 1;
+        return 0;
+      };
+      return rank(a) - rank(b);
+    });
+
+    for (const br of branches) {
       const cx = x0 + pad.l + br.c1_eff * pw;
       const cy = pad.t + ph - br.c2_eff * ph;
       const isCo = br.c1_eff >= 0.2 && br.c2_eff >= 0.2;
+      const isBothGap = br.aa1 === "X-" && br.aa2 === "X-";
       const isSel = state.selectedTreeBranch?.id === br.branch_id;
       ctx.beginPath();
-      ctx.arc(cx, cy, isSel ? 5.5 : isCo ? 3.8 : 2.4, 0, Math.PI * 2);
-      ctx.fillStyle = isSel ? "#ffffff" : isCo ? COLORS.query : color;
+      ctx.arc(cx, cy, isSel ? 5.5 : isBothGap ? 4.2 : isCo ? 3.8 : 2.4, 0, Math.PI * 2);
+      ctx.fillStyle = isSel ? "#ffffff" : isBothGap ? "#ef4444" : isCo ? COLORS.query : color;
       ctx.fill();
       if (isSel) {
-        ctx.strokeStyle = COLORS.query;
+        ctx.strokeStyle = isBothGap ? "#ef4444" : COLORS.query;
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -4391,7 +4435,7 @@ function drawPairBranchScatter(da, db) {
           evt,
           `<div><strong>Branch ${escapeHtml(d.br.parent_id || "?")} → ${escapeHtml(d.br.branch_id)} (Run ${d.runKey.toUpperCase()})</strong></div>
            <div>C<sub>1</sub>=${d.br.c1_eff} (${escapeHtml(d.br.aa1 || "")}), C<sub>2</sub>=${d.br.c2_eff} (${escapeHtml(d.br.aa2 || "")})</div>
-           <div>Joint Weight W<sub>b</sub>=${d.br.joint_w} | Cov Term: <b style="color:${d.br.cov_contrib >= 0 ? "#4ade80" : "#fb7185"};">${d.br.cov_contrib >= 0 ? "+" : ""}${d.br.cov_contrib}</b></div>
+           <div>Joint Weight W<sub>b</sub>=${d.br.weight ?? d.br.joint_w ?? "—"} | Cov Term: <b style="color:${d.br.cov_contrib >= 0 ? "#4ade80" : "#fb7185"};">${d.br.cov_contrib >= 0 ? "+" : ""}${d.br.cov_contrib}</b></div>
            <div style="color:var(--gold);margin-top:2px;">Click to zoom &amp; inspect this clade in Section 1.3 Tree</div>`
         );
         return;
@@ -4424,14 +4468,39 @@ function setStruct3dColorMode(mode) {
   drawStructure3D();
 }
 
+const STRUCT3D_TRACK_NAMES = {
+  top_b: "Our PHACE (Run B)",
+  top_a: "Our PHACE (Run A)",
+  our_dca: "Our DCA (GaussDCA)",
+  paper_phace: "Paper PHACE",
+  paper_gauss_dca: "Paper GaussDCA",
+  paper_dca: "Paper plmDCA",
+  seq_sep: "Seq Separation",
+};
+
+function getTrackFullPredictions(ev, trackKey) {
+  if (!ev || !ev.available) return [];
+  if (trackKey === "top_a" || trackKey === "a") return ev.top_predictions_a || ev.top_l5_a || [];
+  if (trackKey === "top_b" || trackKey === "b") return ev.top_predictions_b || ev.top_l5_b || [];
+  if (trackKey === "paper_phace") return ev.benchmarks?.paper_phace?.top_predictions || [];
+  if (trackKey === "our_dca") return ev.benchmarks?.our_dca?.top_predictions || [];
+  if (trackKey === "paper_gauss_dca") return ev.benchmarks?.paper_gauss_dca?.top_predictions || [];
+  if (trackKey === "paper_dca") return ev.benchmarks?.paper_dca?.top_predictions || [];
+  if (trackKey === "seq_sep") return ev.benchmarks?.seq_sep?.top_predictions || [];
+  return ev.top_predictions_b || [];
+}
+
 function setStruct3dContactsMode(mode) {
   state.struct3dContactsMode = mode;
+  if (mode === "pair_only") state.struct3dCompareMode = "none";
   syncStruct3dControlDOM();
   drawStructure3D();
 }
 
-function setStruct3dPredGradient(mode) {
-  state.struct3dPredGradient = mode;
+function setStruct3dCompareMode(mode) {
+  state.struct3dCompareMode = mode || "none";
+  state.struct3dAgreementsOnly = false;
+  state.struct3dDisagreementsOnly = false;
   syncStruct3dControlDOM();
   drawStructure3D();
 }
@@ -4491,45 +4560,54 @@ function get3dActivePredictionCutoff(ev) {
   return state.struct3dCustomK || 28;
 }
 
-function toggleStruct3dAgreementsOnly() {
-  state.struct3dAgreementsOnly = !state.struct3dAgreementsOnly;
-  if (state.struct3dAgreementsOnly) state.struct3dDisagreementsOnly = false;
-  syncStruct3dControlDOM();
-  drawStructure3D();
-}
-
-function toggleStruct3dDisagreementsOnly() {
-  state.struct3dDisagreementsOnly = !state.struct3dDisagreementsOnly;
-  if (state.struct3dDisagreementsOnly) state.struct3dAgreementsOnly = false;
-  syncStruct3dControlDOM();
-  drawStructure3D();
+function resolveLegacyDiffMode(mode) {
+  const legacyMap = {
+    diff_our_paper_phace: ["top_b", "paper_phace"],
+    diff_ab: ["top_b", "top_a"],
+    diff_our_phace_seq_sep: ["top_b", "seq_sep"],
+    diff_our_phace_our_dca: ["top_b", "our_dca"],
+    diff_our_phace_paper_dca: ["top_b", "paper_gauss_dca"],
+    diff_our_phace_paper_plmdca: ["top_b", "paper_dca"],
+    diff_our_dca_paper_dca: ["our_dca", "paper_gauss_dca"],
+  };
+  return legacyMap[mode] || null;
 }
 
 function switch3dToMethod(mode) {
   state.struct3dAgreementsOnly = false;
   state.struct3dDisagreementsOnly = false;
-  const sel = document.getElementById("struct3dContactsSelect");
-  if (sel) {
-    sel.value = mode;
-    setStruct3dContactsMode(mode);
+  const legacy = resolveLegacyDiffMode(mode);
+  if (legacy) {
+    state.struct3dContactsMode = legacy[0];
+    state.struct3dCompareMode = legacy[1];
+  } else {
+    state.struct3dContactsMode = mode;
+    state.struct3dCompareMode = "none";
   }
+  syncStruct3dControlDOM();
+  drawStructure3D();
   const s3El = document.getElementById("sec3StructKpis");
   if (s3El) s3El.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function switch3dToAgree(mode, nonContactOnly = false) {
-  state.struct3dAgreementsOnly = true;
+  state.struct3dAgreementsOnly = false;
   state.struct3dDisagreementsOnly = false;
   if (nonContactOnly) {
     state.struct3dFilterTP = false;
     state.struct3dFilterNear = true;
     state.struct3dFilterFP = true;
   }
-  const sel = document.getElementById("struct3dContactsSelect");
-  if (sel) {
-    sel.value = mode;
-    setStruct3dContactsMode(mode);
+  const legacy = resolveLegacyDiffMode(mode);
+  if (legacy) {
+    state.struct3dContactsMode = legacy[0];
+    state.struct3dCompareMode = legacy[1];
+  } else {
+    state.struct3dContactsMode = mode;
+    state.struct3dCompareMode = "none";
   }
+  syncStruct3dControlDOM();
+  drawStructure3D();
   const s3El = document.getElementById("sec3StructKpis");
   if (s3El) s3El.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -4640,26 +4718,10 @@ function syncStruct3dControlDOM() {
   const selMode = document.getElementById("struct3dContactsSelect");
   if (selMode) selMode.value = state.struct3dContactsMode;
 
-  const selGrad = document.getElementById("struct3dPredGradientSelect");
-  if (selGrad) selGrad.value = state.struct3dPredGradient || "spectrum";
-
-  const isDiff = (state.struct3dContactsMode || "").startsWith("diff_");
-  const btnAgree = document.getElementById("btn3dAgreementsOnly");
-  if (btnAgree) {
-    btnAgree.style.display = isDiff ? "inline-block" : "none";
-    btnAgree.classList.toggle("active", Boolean(state.struct3dAgreementsOnly));
-    btnAgree.style.borderColor = state.struct3dAgreementsOnly ? "var(--green)" : "rgba(34,197,94,0.5)";
-    btnAgree.style.color = state.struct3dAgreementsOnly ? "#fff" : "var(--green)";
-    btnAgree.textContent = state.struct3dAgreementsOnly ? "🤝 Agreements Only (ACTIVE)" : "🤝 Agreements Only";
-  }
-
-  const btnDis = document.getElementById("btn3dDisagreementsOnly");
-  if (btnDis) {
-    btnDis.style.display = isDiff ? "inline-block" : "none";
-    btnDis.classList.toggle("active", Boolean(state.struct3dDisagreementsOnly));
-    btnDis.style.borderColor = state.struct3dDisagreementsOnly ? "var(--cyan)" : "var(--gold)";
-    btnDis.style.color = state.struct3dDisagreementsOnly ? "var(--cyan)" : "var(--gold)";
-    btnDis.textContent = state.struct3dDisagreementsOnly ? "⚡ Disagreements Only (ACTIVE)" : "⚡ Disagreements Only";
+  const selCompare = document.getElementById("struct3dCompareSelect");
+  if (selCompare) {
+    selCompare.value = state.struct3dCompareMode || "none";
+    selCompare.disabled = state.struct3dContactsMode === "pair_only";
   }
 }
 
@@ -4918,13 +4980,14 @@ function drawStructure3D() {
     });
   }
 
-  // Contact cylinders based on #struct3dContactsSelect and active cutoff
+  // Contact cylinders based on #struct3dContactsSelect and optional #struct3dCompareSelect
   const ev = state.stages25Data?.stage4_5_eval;
   const contactsMode = state.struct3dContactsMode || "top_b";
+  const compareMode = state.struct3dCompareMode || "none";
   const cut = get3dActivePredictionCutoff(ev);
 
-  const isDirectTrack = ["top_b", "top_a", "paper_phace", "our_dca", "paper_gauss_dca", "paper_dca"].includes(contactsMode);
-  const isDiffMode = contactsMode.startsWith("diff_");
+  const isDiffMode = contactsMode !== "pair_only" && compareMode !== "none" && compareMode !== contactsMode;
+  const isDirectTrack = contactsMode !== "pair_only" && !isDiffMode;
 
   let activeTrackMinScore = 0;
   let activeTrackMaxScore = 1;
@@ -4939,27 +5002,8 @@ function drawStructure3D() {
     let fpCount = 0;
     let distSum = 0;
 
-    const trackNames = {
-      top_b: "Our PHACE (Run B)",
-      top_a: "Our PHACE (Run A)",
-      paper_phace: "Paper PHACE (Published)",
-      our_dca: "Our DCA (GaussDCA)",
-      paper_gauss_dca: "Paper GaussDCA",
-      paper_dca: "Paper plmDCA",
-    };
-    activeScoreMethodName = trackNames[contactsMode] || contactsMode;
-
-    const fullList = (contactsMode === "top_a"
-      ? ev.top_predictions_a
-      : contactsMode === "paper_phace"
-      ? ev.benchmarks?.paper_phace?.top_predictions
-      : contactsMode === "our_dca"
-      ? ev.benchmarks?.our_dca?.top_predictions
-      : contactsMode === "paper_gauss_dca"
-      ? ev.benchmarks?.paper_gauss_dca?.top_predictions
-      : contactsMode === "paper_dca"
-      ? ev.benchmarks?.paper_dca?.top_predictions
-      : ev.top_predictions_b) || [];
+    activeScoreMethodName = STRUCT3D_TRACK_NAMES[contactsMode] || contactsMode;
+    const fullList = getTrackFullPredictions(ev, contactsMode);
 
     // Anchor min & max score to the full ranked candidate distribution (all exported predictions)
     // so that an individual pair's color is fixed and stable as the count slider moves
@@ -5045,47 +5089,10 @@ function drawStructure3D() {
       statsBadge.textContent = `${activeScoreMethodName} (Top ${cut}): ${count} pairs | Coevol Score: ${minScore.toFixed(3)}–${maxScore.toFixed(3)} [${gradDesc}] | Prec (≤8Å): ${prec8}% | TP: ${tpCount}, Near: ${nearCount}, FP: ${fpCount} | Mean: ${avgDist}Å`;
     }
   } else if (isDiffMode && ev?.available && cut > 0) {
-    let list1 = ev.top_predictions_b || [];
-    let list2 = ev.top_predictions_a || [];
-    let name1 = "Our PHACE";
-    let name2 = "Baseline";
-
-    if (contactsMode === "diff_our_paper_phace") {
-      list1 = ev.top_predictions_b || [];
-      list2 = ev.benchmarks?.paper_phace?.top_predictions || [];
-      name1 = "Our PHACE";
-      name2 = "Paper PHACE";
-    } else if (contactsMode === "diff_our_phace_our_dca") {
-      list1 = ev.top_predictions_b || [];
-      list2 = ev.benchmarks?.our_dca?.top_predictions || [];
-      name1 = "Our PHACE";
-      name2 = "Our DCA";
-    } else if (contactsMode === "diff_our_phace_paper_dca") {
-      list1 = ev.top_predictions_b || [];
-      list2 = ev.benchmarks?.paper_gauss_dca?.top_predictions || [];
-      name1 = "Our PHACE";
-      name2 = "Paper GaussDCA";
-    } else if (contactsMode === "diff_our_phace_paper_plmdca") {
-      list1 = ev.top_predictions_b || [];
-      list2 = ev.benchmarks?.paper_dca?.top_predictions || [];
-      name1 = "Our PHACE";
-      name2 = "Paper plmDCA";
-    } else if (contactsMode === "diff_our_dca_paper_dca") {
-      list1 = ev.benchmarks?.our_dca?.top_predictions || [];
-      list2 = ev.benchmarks?.paper_gauss_dca?.top_predictions || [];
-      name1 = "Our DCA";
-      name2 = "Paper GaussDCA";
-    } else if (contactsMode === "diff_our_phace_seq_sep") {
-      list1 = ev.top_predictions_b || [];
-      list2 = ev.benchmarks?.seq_sep?.top_predictions || [];
-      name1 = "Our PHACE";
-      name2 = "Seq Sep";
-    } else if (contactsMode === "diff_ab") {
-      list1 = ev.top_predictions_b || [];
-      list2 = ev.top_predictions_a || [];
-      name1 = "Run B";
-      name2 = "Run A";
-    }
+    const list1 = getTrackFullPredictions(ev, contactsMode);
+    const list2 = getTrackFullPredictions(ev, compareMode);
+    const name1 = STRUCT3D_TRACK_NAMES[contactsMode] || contactsMode;
+    const name2 = STRUCT3D_TRACK_NAMES[compareMode] || compareMode;
 
     const sub1 = list1.slice(0, cut);
     const sub2 = list2.slice(0, cut);
@@ -5852,22 +5859,15 @@ function getActivePairsForMultimer() {
   const ev = state.stages25Data?.stage4_5_eval;
   if (!ev || !ev.available) return { items: [], minScore: 0, maxScore: 1, methodName: "Score" };
   const contactsMode = state.struct3dContactsMode || "top_b";
+  const compareMode = state.struct3dCompareMode || "none";
   if (contactsMode === "pair_only") return { items: [], minScore: 0, maxScore: 1, methodName: "Selected Pair" };
   const cut = get3dActivePredictionCutoff(ev);
   if (cut <= 0) return { items: [], minScore: 0, maxScore: 1, methodName: "Score" };
-  const gradMode = state.struct3dPredGradient || "green_red";
+  const gradMode = state.struct3dPredGradient || "distance";
 
-  const directModes = ["top_b", "top_a", "seq_sep", "paper_phace", "our_dca", "paper_gauss_dca", "paper_dca"];
-  if (directModes.includes(contactsMode)) {
-    const trackNames = {
-      top_b: "Our PHACE (Run B)",
-      top_a: "Our PHACE (Run A)",
-      seq_sep: "Seq Separation",
-      paper_phace: "Paper PHACE",
-      our_dca: "Our DCA (GaussDCA)",
-      paper_gauss_dca: "Paper GaussDCA",
-      paper_dca: "Paper plmDCA",
-    };
+  const isDiffMode = compareMode !== "none" && compareMode !== contactsMode;
+  if (!isDiffMode) {
+    const trackNames = STRUCT3D_TRACK_NAMES;
     const topList = getActive3dPredictions(contactsMode);
     let minScore = Infinity, maxScore = -Infinity;
     for (const r of topList) {
@@ -5895,18 +5895,11 @@ function getActivePairsForMultimer() {
     return { items, minScore, maxScore, methodName: trackNames[contactsMode] || contactsMode };
   }
 
-  // Diff modes: union of the two compared tracks up to cut, with shared average score gradient
-  const diffSpecs = {
-    diff_our_paper_phace: ["top_b", "paper_phace", "Our PHACE", "Paper PHACE"],
-    diff_ab: ["top_b", "top_a", "Run B", "Run A"],
-    diff_our_phace_seq_sep: ["top_b", "seq_sep", "Our PHACE", "Seq Sep"],
-    diff_our_phace_our_dca: ["top_b", "our_dca", "Our PHACE", "Our DCA"],
-    diff_our_phace_paper_dca: ["top_b", "paper_gauss_dca", "Our PHACE", "Paper GaussDCA"],
-    diff_our_phace_paper_plmdca: ["top_b", "paper_dca", "Our PHACE", "Paper plmDCA"],
-    diff_our_dca_paper_dca: ["our_dca", "paper_gauss_dca", "Our DCA", "Paper GaussDCA"],
-  };
-  const spec = diffSpecs[contactsMode] || ["top_b", "paper_phace", "Our PHACE", "Paper PHACE"];
-  const [tk1, tk2, name1, name2] = spec;
+  // Diff mode: compare user-selected Method 1 vs Method 2
+  const tk1 = contactsMode;
+  const tk2 = compareMode;
+  const name1 = STRUCT3D_TRACK_NAMES[tk1] || tk1;
+  const name2 = STRUCT3D_TRACK_NAMES[tk2] || tk2;
   const list1 = getActive3dPredictions(tk1);
   const list2 = getActive3dPredictions(tk2);
   const map1 = new Map(list1.map((r) => [`${r.pos1}_${r.pos2}`, r]));
@@ -7937,7 +7930,6 @@ window.addEventListener("resize", () => {
   drawToleranceHeatmap();
   drawMsa1Track();
   drawBranchChangeTrack();
-  drawWcccMatrix();
   drawStructure3D();
   drawMultimer3D();
   drawGeometryTrack();

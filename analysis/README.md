@@ -1,0 +1,5 @@
+Evaluation is done on residue pairs with sequence separation `|i - j| >= 6`, labeling pairs `<= 8 Å` as contacts and `>= 16 Å` as non-contacts (excluding the `8–16 Å` interval). That's a main reason why my AUROC/AUPR numbers look very different from the balanced all-pair protocol in the PHACE supplementary material. (The paper used the same `<= 8 Å` / `>= 16 Å` cutoffs for both PHACE and GaussDCA, but 1:1 balanced negatives by taking the farthest pairs and included `|i - j| >= 1` pairs in Supp Fig 1A.)
+
+Inter-chain contact evaluation was done based on PDB structures for oligomers. But i=j cases were omitted (mistakenly). Negative control was added (crystal_ctrl, N = 39): Some PDB files have multiple chains in the crystallographic asymmetric unit (AU) even though REMARK 350 says the biological unit is a monomer. Those were kept separately as a negative control (to verify methods aren't just matching crystal-packing artifacts — and indeed rescue rate there was 0.0%–0.7%).
+
+Fold switcher evaluation is done similar to normal evaluation. Added also shared contact performance across two conformations.

@@ -16,12 +16,13 @@ import pandas as pd
 from scipy.spatial.distance import cdist
 import sys
 
-sys.path.insert(0, "/home/ramin/.gemini/antigravity-cli/brain/2c49f200-3f80-40ad-a94a-4015a0101abd/scratch")
-from eval_interchain_offline import (
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+from analysis.eval_multimer_interchain import (
     AA3, parse_pdb_model1_and_remark350, deduplicate_instances, compute_min_interchain_dist
 )
 
-STUDY_DIR = Path("/home/ramin/PHACE/metamorphic_study")
+STUDY_DIR = Path(__file__).resolve().parent
 STUDY_DIR.mkdir(parents=True, exist_ok=True)
 
 # 6 canonical metamorphic proteins from AF-Cluster (Wayment-Steele et al. Nature 2023) & Porter/Looger

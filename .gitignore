@@ -42,9 +42,9 @@ workbench/phace_studio.html
 workbench/Outline.png
 workbench/Result.png
 
-# Metamorphic study raw per-protein data & GPU outputs (keep scripts & small summary CSVs)
-metamorphic_study/*/
-metamorphic_study/esm2_metamorphic_summary.csv
+# Metamorphic eval raw per-protein data & GPU outputs (keep scripts & small summary CSVs)
+metamorphic_eval/*/
+metamorphic_eval/esm2_metamorphic_summary.csv
 
 # Personal reading notes, scratch files, cloned third-party repos
 EVcouplings/

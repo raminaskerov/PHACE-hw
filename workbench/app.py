@@ -12,7 +12,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import base64
 import gzip
 import http.server
 import json
@@ -493,13 +492,6 @@ def build_simulator_html() -> str:
           <span class="step-num">Stage 2.2</span>
           <span>Per-Branch Evolutionary Change (<code>TotalChange</code>) &amp; Pairwise WCCC Coevolution Engine (<code>PHACE.R</code>)</span>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <label style="font-size:11px;color:var(--muted);">L×L Matrix View:</label>
-          <select onchange="setWcccMatrixMode(this.value)">
-            <option value="split">Split Triangle (Upper-Left = Run A, Lower-Right = Run B)</option>
-            <option value="delta">Δ WCCC Difference (PHACE_B - PHACE_A)</option>
-          </select>
-        </div>
       </div>
 
       <div class="section-body">
@@ -513,25 +505,14 @@ def build_simulator_html() -> str:
           <canvas id="branchChangeTrackCanvas"></canvas>
         </div>
 
-        <div class="grid-equal">
-          <!-- Left: L x L WCCC Heatmap -->
-          <div class="canvas-box">
-            <div class="canvas-header">
-              <span>L × L Pairwise WCCC Coevolution Matrix</span>
-              <span>Click any cell (i, j) to inspect its exact branch-by-branch WCCC equation on the right</span>
-            </div>
-            <canvas id="wcccMatrixCanvas"></canvas>
+        <!-- Click-Any-Pair Exact Branch WCCC Inspector -->
+        <div class="canvas-box" id="pairWcccInspectorBox">
+          <div class="canvas-header">
+            <span>🔬 Exact Pair (i, j) Branch-by-Branch WCCC Equation Decomposition (Run A vs Run B) <span style="margin-left:10px;font-size:10px;color:#ef4444;">● Both X- Gap</span> <span style="margin-left:6px;font-size:10px;color:var(--gold);">● Co-Change</span></span>
+            <span id="pairInspectorTitle" style="color:var(--gold);">Click any pair in the evaluation charts or top pairs table</span>
           </div>
-
-          <!-- Right: Click-Any-Pair Exact Branch WCCC Inspector -->
-          <div class="canvas-box" id="pairWcccInspectorBox">
-            <div class="canvas-header">
-              <span>🔬 Exact Pair (i, j) Branch-by-Branch WCCC Equation Decomposition (Run A vs Run B)</span>
-              <span id="pairInspectorTitle" style="color:var(--gold);">Click any pair in the matrix or evaluation charts</span>
-            </div>
-            <div id="pairWcccStats"></div>
-            <canvas id="pairBranchScatterCanvas" style="margin-top:8px;"></canvas>
-          </div>
+          <div id="pairWcccStats"></div>
+          <canvas id="pairBranchScatterCanvas" style="margin-top:8px;"></canvas>
         </div>
       </div>
     </section>
@@ -555,40 +536,28 @@ def build_simulator_html() -> str:
             <option value="depth">Stage 1.2 Alignment Depth (MaskedMSA)</option>
             <option value="plddt">🧬 AlphaFold pLDDT Confidence (0–100)</option>
           </select>
-          <label style="font-size:11px;color:var(--muted);">3D Contact Cylinders:</label>
+          <label style="font-size:11px;color:var(--muted);">Method:</label>
           <select id="struct3dContactsSelect" onchange="setStruct3dContactsMode(this.value)" style="border-color:var(--gold);font-weight:600;">
-            <optgroup label="Direct Prediction Tracks">
-              <option value="top_b">🟢 Our PHACE (Run B / Current)</option>
-              <option value="top_a">🔵 Our PHACE (Run A / Baseline)</option>
-              <option value="seq_sep">📏 Sequence Separation Baseline (-|i-j|)</option>
-              <option value="paper_phace">📜 Paper PHACE (Published)</option>
-              <option value="our_dca">⚡ Our DCA (GaussDCA on our MSA)</option>
-              <option value="paper_gauss_dca">🔬 Paper GaussDCA (Published)</option>
-              <option value="paper_dca">🧪 Paper plmDCA (Published)</option>
-            </optgroup>
-            <optgroup label="⚖️ Compare Methods (Agreements &amp; Disagreements)">
-              <option value="diff_our_paper_phace">⚖️ Compare: Our PHACE vs Paper PHACE</option>
-              <option value="diff_ab">⚖️ Compare: Run B vs Run A (Simulation Runs)</option>
-              <option value="diff_our_phace_seq_sep">⚡ Diff: Our PHACE vs Sequence Separation</option>
-              <option value="diff_our_phace_our_dca">⚡ Diff: Our PHACE vs Our DCA</option>
-              <option value="diff_our_phace_paper_dca">⚡ Diff: Our PHACE vs Paper GaussDCA</option>
-              <option value="diff_our_phace_paper_plmdca">⚡ Diff: Our PHACE vs Paper plmDCA</option>
-              <option value="diff_our_dca_paper_dca">⚡ Diff: Our DCA vs Paper GaussDCA</option>
-            </optgroup>
-            <optgroup label="Pair Focus">
-              <option value="pair_only">🎯 Selected Pair (i, j) Only</option>
-            </optgroup>
+            <option value="top_b">🟢 Our PHACE (Run B / Current)</option>
+            <option value="top_a">🔵 Our PHACE (Run A / Baseline)</option>
+            <option value="our_dca">⚡ Our DCA (GaussDCA)</option>
+            <option value="paper_phace">📜 Paper PHACE</option>
+            <option value="paper_gauss_dca">🔬 Paper GaussDCA</option>
+            <option value="paper_dca">🧪 Paper plmDCA</option>
+            <option value="seq_sep">📏 Sequence Separation (-|i-j|)</option>
+            <option value="pair_only">🎯 Selected Pair (i, j) Only</option>
           </select>
-          <label style="font-size:11px;color:var(--muted);">Score Gradient:</label>
-          <select id="struct3dPredGradientSelect" onchange="setStruct3dPredGradient(this.value)" style="border-color:var(--cyan);font-weight:600;font-size:11px;padding:3px 6px;">
-            <option value="green_red" selected>🟢🟡🔴 Green ➔ Red (Green [Max Score] ➔ Yellow ➔ Red [Min Score])</option>
-            <option value="spectrum">🌈 Light Spectrum (Blue [Max] ➔ Cyan ➔ Green ➔ Yellow ➔ Red [Min])</option>
-            <option value="thermal">🔥 Thermal (Red [Max] ➔ Yellow ➔ Cyan ➔ Blue [Min])</option>
-            <option value="distance">📏 Spatial Distance (Legacy: ≤8Å Green, 8–16Å Yellow, ≥16Å Red)</option>
+          <label style="font-size:11px;color:var(--muted);">Compare vs:</label>
+          <select id="struct3dCompareSelect" onchange="setStruct3dCompareMode(this.value)" style="font-size:11px;padding:3px 6px;">
+            <option value="none" selected>None (Single Method)</option>
+            <option value="top_b">🟢 Our PHACE (Run B)</option>
+            <option value="top_a">🔵 Our PHACE (Run A)</option>
+            <option value="our_dca">⚡ Our DCA (GaussDCA)</option>
+            <option value="paper_phace">📜 Paper PHACE</option>
+            <option value="paper_gauss_dca">🔬 Paper GaussDCA</option>
+            <option value="paper_dca">🧪 Paper plmDCA</option>
+            <option value="seq_sep">📏 Sequence Separation</option>
           </select>
-          <button id="btn3dAgreementsOnly" class="btn" style="padding:3px 8px;font-size:11px;color:var(--green);border-color:var(--green);" title="Toggle to show ONLY pairs where both compared methods agree (both in Top-K)" onclick="toggleStruct3dAgreementsOnly()">🤝 Agreements Only</button>
-          <button id="btn3dDisagreementsOnly" class="btn" style="padding:3px 8px;font-size:11px;color:var(--gold);" title="Toggle to hide shared predictions and show only where methods disagree" onclick="toggleStruct3dDisagreementsOnly()">⚡ Disagreements Only</button>
-          <button id="btn3dSharedFPsPreset" class="btn" style="padding:3px 8px;font-size:11px;color:#f472b6;border-color:#f472b6;font-weight:700;" title="One-click preset: Compare Our PHACE vs Paper PHACE -> Shared Agreements Only -> False Positives (>8Å / ≥16Å) colored by average score gradient" onclick="presetSharedFalsePositives()">🔥 Shared FPs (Our ∩ Paper)</button>
           <button class="btn" style="padding:3px 8px;font-size:11px;" onclick="focus3dOnSelectedPair()">🎯 Center on Pair (i, j)</button>
           <button class="btn" style="padding:3px 8px;font-size:11px;" onclick="reset3dCamera()">↺ Reset 3D View</button>
         </div>
@@ -672,17 +641,6 @@ def build_simulator_html() -> str:
                     <input type="checkbox" id="chkMultimerInterface" checked onchange="toggleMultimerInterface(this.checked)"> Interface
                   </label>
                   <button class="btn" style="padding:2px 7px;font-size:11px;" onclick="resetMultimer3dCamera()" title="Reset multimer 3D camera">↺</button>
-                </div>
-              </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.06);">
-                <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                  <button class="btn" style="padding:2px 7px;font-size:10.5px;color:#f472b6;border-color:#f472b6;font-weight:700;" title="Show strongly shared False Positives (>8Å) between Our PHACE &amp; Paper PHACE colored by average score gradient" onclick="presetSharedFalsePositives()">🔥 Shared FPs (Our ∩ Paper)</button>
-                  <button class="btn" style="padding:2px 7px;font-size:10.5px;color:var(--green);border-color:var(--green);" title="Show all shared predictions (TP + Near + FP) between Our PHACE &amp; Paper PHACE" onclick="presetAllSharedOurPaper()">🤝 All Shared (Our ∩ Paper)</button>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <label for="multimer3dCountSlider" style="font-size:11px;color:var(--muted);">Slide Connections (Top-K):</label>
-                  <input type="range" id="multimer3dCountSlider" min="1" max="300" value="28" style="width:120px;accent-color:#f472b6;cursor:pointer;" oninput="onStruct3dCountSlider(this.value)">
-                  <span id="multimer3dCountDisplay" style="font-family:JetBrains Mono, monospace;font-size:11px;color:#f472b6;font-weight:700;min-width:28px;">28</span>
                 </div>
               </div>
             </div>
@@ -836,75 +794,10 @@ def build_simulator_html() -> str:
   </main>
 
   <div id="simTooltip" class="sim-tooltip"></div>
-  <script src="/static/sim_stage1.js?v=19"></script>
+  <script src="/static/sim_stage1.js?v=23"></script>
 </body>
 </html>
 """
-
-
-def _data_block(block_id: str, mime: str, text: str) -> str:
-    safe = text.replace("</", "<\\/")
-    return f'<script type="{mime}" id="{block_id}">{safe}</script>'
-
-
-def build_index_html(inline_standalone: bool = False) -> str:
-    """Legacy studio builder kept for run_pipeline.py backward compatibility."""
-    from workbench import payload
-    from workbench.adapters.phace_adapter import get_pipeline_comparison
-    css_text = (STATIC_DIR / "workbench.css").read_text(encoding="utf-8")
-    js_text = (STATIC_DIR / "workbench.js").read_text(encoding="utf-8")
-
-    preload_script = ""
-    if inline_standalone:
-        proteins = payload.list_proteins_cached()
-        blocks = []
-        for p in proteins:
-            pid = p["id"]
-            try:
-                slim_text = payload.get_slim_bytes(pid).decode("utf-8")
-                blocks.append(_data_block(f"bg-manifest-{pid}", "application/json", slim_text))
-                for name in json.loads(slim_text).get("blobs", {}):
-                    b64 = base64.b64encode(payload.get_blob_bytes(pid, name)).decode("ascii")
-                    blocks.append(_data_block(f"bg-blob-{pid}-{name}", "application/octet-stream", b64))
-            except Exception as exc:
-                print(f"[export] skipping {pid}: {exc}", file=sys.stderr)
-        if (REPO / "boring_runs" / "O15392" / "Dist_PDB_O15392.RData").is_file():
-            try:
-                blocks.append(_data_block("bg-comparison-O15392", "application/json",
-                                          json.dumps(get_pipeline_comparison("O15392"))))
-            except Exception:
-                pass
-        preload_script = (
-            f"<script>window.PRELOADED_PROTEINS = {json.dumps(proteins)};</script>\n"
-            + "\n".join(blocks) + "\n"
-        )
-
-    style_block = f"<style>\n{css_text}\n</style>" if inline_standalone else '<link rel="stylesheet" href="/static/workbench.css">'
-    script_block = f"<script>\n{js_text}\n</script>" if inline_standalone else '<script src="/static/workbench.js"></script>'
-
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>PHACE Legacy Studio</title>
-  <script>window.OffscreenCanvas = undefined;</script>
-  <script src="https://3dmol.org/build/3Dmol-min.js"></script>
-  {style_block}
-</head>
-<body>
-  <header>
-    <div class="logo"><span class="logo-badge">PHACE</span><span>Studio</span></div>
-    <div class="entity-bus-banner" id="entityBusBanner"><span>🎯 Initializing...</span></div>
-    <div class="header-controls">
-      <select class="protein-select" id="proteinSelect" onchange="loadProtein(this.value)"></select>
-    </div>
-  </header>
-  <div class="stepper-bar" id="stepperBar"></div>
-  <div class="main-container"><div class="content-area" id="contentArea"></div></div>
-  {preload_script}
-  {script_block}
-</body>
-</html>"""
 
 
 class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
@@ -914,10 +807,6 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
 
         if url.path in ("/", "/index.html", "/sim"):
             self._send(200, "text/html; charset=utf-8", build_simulator_html().encode("utf-8"))
-            return
-
-        if url.path == "/legacy":
-            self._send(200, "text/html; charset=utf-8", build_index_html(inline_standalone=False).encode("utf-8"))
             return
 
         if url.path.startswith("/static/"):
@@ -1218,10 +1107,7 @@ def run_server(port: int = 8080):
     http.server.ThreadingHTTPServer.allow_reuse_address = True
     http.server.ThreadingHTTPServer.daemon_threads = True
     with http.server.ThreadingHTTPServer(("", port), WorkbenchHandler) as httpd:
-        print("\n==================================================================")
-        print("🚀 PHACE End-to-End Engine Simulator is running at:")
-        print(f"   http://localhost:{port}")
-        print("==================================================================\n")
+        print(f"PHACE Visualizer running at http://localhost:{port}")
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
@@ -1229,18 +1115,9 @@ def run_server(port: int = 8080):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="PHACE Engine Simulator & Pipeline Workbench")
-    parser.add_argument("port", nargs="?", type=int, default=8080, help="HTTP port to serve on (default: 8080)")
-    parser.add_argument("--export-html", type=Path, default=None, help="Export legacy standalone HTML")
+    parser = argparse.ArgumentParser(description="PHACE local pipeline visualizer")
+    parser.add_argument("port", nargs="?", type=int, default=8080, help="HTTP port (default: 8080)")
     args = parser.parse_args()
-
-    if args.export_html:
-        html = build_index_html(inline_standalone=True)
-        args.export_html.parent.mkdir(parents=True, exist_ok=True)
-        args.export_html.write_text(html, encoding="utf-8")
-        print(f"✅ Exported standalone dashboard to: {args.export_html}")
-        return
-
     run_server(args.port)
 
 

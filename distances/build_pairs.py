@@ -58,15 +58,22 @@ def build_pair_table(
     if dist.shape[1] < 3:
         raise ValueError(f"{dist_path} needs at least 3 columns: Pos1, Pos2, Distance")
 
-    dp1 = pd.to_numeric(dist.iloc[:, 0], errors="coerce").to_numpy().astype(int)
-    dp2 = pd.to_numeric(dist.iloc[:, 1], errors="coerce").to_numpy().astype(int)
-    dval = pd.to_numeric(dist.iloc[:, 2], errors="coerce").to_numpy().astype(float)
+    dp1 = pd.to_numeric(dist.iloc[:, 0], errors="coerce")
+    dp2 = pd.to_numeric(dist.iloc[:, 1], errors="coerce")
+    dval = pd.to_numeric(dist.iloc[:, 2], errors="coerce")
 
-    dist_clean = pd.DataFrame({
-        "pos1": np.minimum(dp1, dp2),
-        "pos2": np.maximum(dp1, dp2),
+    dist_raw = pd.DataFrame({
+        "pos1": dp1,
+        "pos2": dp2,
         "distance_angstrom": dval,
-    }).drop_duplicates(subset=["pos1", "pos2"]).dropna()
+    }).dropna()
+    p1_d = dist_raw["pos1"].to_numpy(dtype=int)
+    p2_d = dist_raw["pos2"].to_numpy(dtype=int)
+    dist_clean = pd.DataFrame({
+        "pos1": np.minimum(p1_d, p2_d),
+        "pos2": np.maximum(p1_d, p2_d),
+        "distance_angstrom": dist_raw["distance_angstrom"].to_numpy(dtype=float),
+    }).drop_duplicates(subset=["pos1", "pos2"])
 
     # 3. Merge on residue coordinates (pos1, pos2)
     merged = pd.merge(mat_clean, dist_clean, on=["pos1", "pos2"], how="inner")

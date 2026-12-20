@@ -2,7 +2,8 @@
 # Shape and neighbour check for one protein's mapped distances.
 #
 # Usage (from /home/ramin/PHACE):
-#   Rscript ML/check_geometry.R Q96CS2
+#   Rscript distances/check_geometry.R O15392
+#   Rscript distances/check_geometry.R Data/checkpoints/O15392/structure/Dist_PDB_O15392.RData
 #
 # 1. Sequence neighbours: residues consecutive in the structure. Their CB-CB distance has
 #    a physical bound. CA-CA between consecutive residues is 3.8 Å and each CA-CB bond is
@@ -16,11 +17,24 @@ UPPER_BOUND_A <- 7.0
 LOWER_BOUND_A <- 3.0
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 1L) stop("Usage: Rscript ML/check_geometry.R <protein_id>", call. = FALSE)
-id <- args[[1]]
+if (length(args) != 1L) stop("Usage: Rscript distances/check_geometry.R <protein_id_or_rdata_path>", call. = FALSE)
+id_or_path <- args[[1]]
 
-path <- file.path("Dists3", paste0("Dist_PDB_", id, ".RData"))
-if (!file.exists(path)) stop(sprintf("Missing %s", path), call. = FALSE)
+if (file.exists(id_or_path)) {
+  path <- id_or_path
+  id <- sub("^Dist_PDB_(.+)\\.RData$", "\\1", basename(path))
+} else {
+  id <- id_or_path
+  candidates <- c(
+    file.path("Data", "checkpoints", id, "structure", paste0("Dist_PDB_", id, ".RData")),
+    file.path("Dists3", paste0("Dist_PDB_", id, ".RData"))
+  )
+  existing <- candidates[file.exists(candidates)]
+  if (length(existing) == 0L) {
+    stop(sprintf("Missing distance RData for %s (checked: %s)", id, paste(candidates, collapse = ", ")), call. = FALSE)
+  }
+  path <- existing[[1]]
+}
 
 e <- new.env()
 load(path, envir = e)

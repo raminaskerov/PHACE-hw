@@ -5,9 +5,9 @@ Evaluates ALL 6 canonical fold-switching proteins (KaiB, RfaH, XCL1, Mad2, CLIC1
 against their ground-truth dual experimental structures (State A vs State B):
 
   1. Global 4-way benchmark:
-       - Raw PHACE (gap-free)
+       - Raw PHACE (all scored pairs, plus gap-filtered <20% gaps reported separately)
        - Regulated Tree Score (BranchCorr_ShrinkAPC: pure Fitch AA branch transitions + shrinkage + APC)
-       - Global GaussDCA (APC, gap-free)
+       - Global GaussDCA (APC)
        - ESM-2 650M CatJac (single-sequence, zero MSA)
      Measured separately on Shared, State-A-only, and State-B-only contacts (|i-j| >= 6).
 
@@ -33,17 +33,16 @@ import pyreadr
 from ete3 import Tree
 from sklearn.metrics import roc_auc_score, average_precision_score
 
-REPO = Path("/home/ramin/PHACE")
-STUDY_DIR = REPO / "metamorphic_study"
-SCRATCH = Path("/home/ramin/.gemini/antigravity-cli/brain/2c49f200-3f80-40ad-a94a-4015a0101abd/scratch")
+REPO = Path(__file__).resolve().parents[1]
+STUDY_DIR = Path(__file__).resolve().parent
 
 sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(SCRATCH))
+sys.path.insert(0, str(STUDY_DIR))
 from distances.run_dca import compute_dca_matrices
-from eval_clade_convergence_offline import (
-    read_fasta_dict, precompute_tree_structures, fitch_assign_and_count, score_pair_tree_distribution
+from tree_utils import (
+    read_fasta_dict, precompute_tree_structures, fitch_assign_and_count,
+    score_pair_tree_distribution, fast_tree_topology, apply_apc,
 )
-from test_regulated_phace import fast_tree_topology, apply_apc
 
 
 def safe_auc(y: np.ndarray, s: np.ndarray, m: np.ndarray) -> float:
@@ -210,12 +209,17 @@ def evaluate_one_protein(row) -> tuple[list[dict], list[dict], list[dict]]:
     gap_freq = (msa_arr == "-").mean(axis=0)
     gf_pair = (gap_freq[ii] < 0.20) & (gap_freq[jj] < 0.20)  # relaxed 20% for metamorphic families with domain indels
 
-    dca_npz = np.load(dca_path)
     # Note: recompute cleanly via compute_dca_matrices (returns dca_raw, dca_apc, meff) so tuple order is guaranteed!
     _, dca_global, meff_global = compute_dca_matrices(masked_msa)
 
     reg_tree_global, n_co_global = compute_branch_corr_shrink_apc(msa_arr, ts, gap_cut=0.20)
     phace_mat = load_phace_matrix(phace_path, L)
+    phace_gf_mat = None
+    if phace_mat is not None:
+        phace_gf_mat = phace_mat.copy()
+        high_gap = gap_freq >= 0.20
+        phace_gf_mat[high_gap, :] = np.nan
+        phace_gf_mat[:, high_gap] = np.nan
     esm_mat = np.load(esm_path)["catjac_apc"] if esm_path.exists() else None
 
     # Helper to score any LxL matrix against Shared, A-only, B-only (using chosen distance pair da, db)
@@ -253,6 +257,7 @@ def evaluate_one_protein(row) -> tuple[list[dict], list[dict], list[dict]]:
     ]
     if phace_mat is not None:
         global_methods.append(("Global_PHACE", phace_mat))
+        global_methods.append(("Global_PHACE_gf20", phace_gf_mat))
     if esm_mat is not None:
         global_methods.append(("ESM2_650M_CatJac", esm_mat))
 
